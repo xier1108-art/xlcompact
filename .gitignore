@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.egg-info/
+tests/fixtures/samples/
+.pytest_cache/
+*.xlsx.tmp
+.venv/
+*.zip

@@ -1,0 +1,6 @@
+lxml>=5.0
+Pillow>=10.0
+openpyxl>=3.1
+tkinterdnd2>=0.4.2
+pyinstaller>=6.0
+pytest>=8.0
