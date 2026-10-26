@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>엑셀 압축기</title>
+<style>
+  :root {
+    --bg: #faf8f4; --panel: #ffffff; --fg: #17181b; --soft: #66625a; --faint: #a19c92;
+    --line: #e8e4dc; --hover: #f1eee7; --accent: #e8630a; --accent-hover: #d15705;
+    --accent-soft: rgba(232,99,10,.10); --ok: #0f8a5f; --ok-soft: #e6f7ef;
+    --bad: #d3382f; --bad-soft: #fdeaea; --scroll: #d8d3c8;
+    --c-image: #e8630a; --c-data: #1478d4; --c-links: #d3382f; --c-calc: #c17400;
+    --c-pivot: #7b4fd6; --c-style: #0f8a5f; --c-other: #b8b2a7;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0c0d0f; --panel: #141518; --fg: #f4f2ee; --soft: #a4a19a; --faint: #6b6862;
+      --line: #26272b; --hover: #1c1d20; --accent: #ff7a1a; --accent-hover: #ff8f40;
+      --accent-soft: rgba(255,122,26,.16); --ok: #3ddba0; --ok-soft: rgba(52,211,153,.14);
+      --bad: #ff7a7a; --bad-soft: rgba(255,92,92,.16); --scroll: #333437;
+      --c-image: #ff7a1a; --c-data: #58b9ff; --c-links: #ff7a7a; --c-calc: #ffb84d;
+      --c-pivot: #b39dff; --c-style: #3ddba0; --c-other: #55534e;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    display: flex; flex-direction: column; overflow: hidden;
+    font-family: "Pretendard", "Malgun Gothic", "맑은 고딕", "Segoe UI", sans-serif;
+    font-size: 14px; background: var(--bg); color: var(--fg); user-select: none;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; }
+  button:disabled { cursor: default; opacity: .45; }
+  ::-webkit-scrollbar { width: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 5px; border: 2px solid var(--bg); }
+
+  header {
+    flex: none; display: flex; align-items: center; gap: 12px;
+    padding: 16px 24px 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; }
+  .brand .logo {
+    width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: #fff;
+    display: grid; place-items: center; font-size: 15px; font-weight: 800;
+  }
+  .brand { white-space: nowrap; }
+  .brand small { font-weight: 400; color: var(--faint); font-size: 12.5px; margin-left: 2px; }
+  @media (max-width: 760px) { .brand small { display: none; } }
+  .ghost, .btn { white-space: nowrap; }
+  header .spacer { flex: 1; }
+  .ghost {
+    padding: 7px 12px; border-radius: 8px; color: var(--soft); display: inline-flex; gap: 6px; align-items: center;
+  }
+  .ghost:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+
+  main { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 24px 24px; margin-right: 4px; }
+
+  /* 빈 화면: 큰 드롭존 */
+  .drop {
+    height: 100%; min-height: 320px; border: 2px dashed var(--line); border-radius: 18px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    text-align: center; background: var(--panel); transition: border-color .15s, background .15s;
+  }
+  .drop .icon { font-size: 44px; line-height: 1; }
+  .drop h2 { font-size: 20px; font-weight: 700; }
+  .drop p { color: var(--soft); line-height: 1.6; }
+  .drop .buttons { display: flex; gap: 8px; margin-top: 6px; }
+  body.dragging .drop, body.dragging .list-drop { border-color: var(--accent); background: var(--accent-soft); }
+
+  .btn {
+    padding: 9px 16px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel);
+    font-weight: 600;
+  }
+  .btn:hover:not(:disabled) { background: var(--hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn.big { padding: 11px 22px; font-size: 15px; }
+
+  /* 파일 카드 */
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 16px 18px; margin-bottom: 12px;
+  }
+  .card-head { display: flex; align-items: center; gap: 10px; }
+  .file-name { font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-size { color: var(--faint); font-size: 12.5px; white-space: nowrap; }
+  .card-head .grow { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
+  .chip {
+    font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; white-space: nowrap;
+    background: var(--hover); color: var(--soft);
+  }
+  .chip.run { background: var(--accent-soft); color: var(--accent); }
+  .chip.ok { background: var(--ok-soft); color: var(--ok); }
+  .chip.bad { background: var(--bad-soft); color: var(--bad); }
+  .x { width: 26px; height: 26px; border-radius: 6px; color: var(--faint); font-size: 16px; }
+  .x:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+
+  .bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--hover); margin: 14px 0 8px; }
+  .bar span { height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--soft); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+
+  .findings { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .finding { display: flex; gap: 8px; font-size: 13px; line-height: 1.5; }
+  .finding b { font-weight: 600; white-space: nowrap; }
+  .finding span { color: var(--soft); }
+  .finding::before { content: "•"; color: var(--accent); font-weight: 900; }
+  .muted { color: var(--faint); font-size: 13px; margin-top: 12px; }
+  .skeleton { height: 8px; border-radius: 99px; margin: 14px 0 8px; background: linear-gradient(90deg, var(--hover) 25%, var(--line) 50%, var(--hover) 75%); background-size: 200% 100%; animation: shimmer 1.2s infinite; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+
+  .progress { height: 6px; border-radius: 99px; background: var(--hover); overflow: hidden; margin-top: 12px; }
+  .progress span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+  .stage { font-size: 12.5px; color: var(--soft); margin-top: 6px; }
+
+  .result { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .sizes { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .sizes .from { color: var(--faint); text-decoration: line-through; }
+  .sizes .to { font-size: 22px; font-weight: 800; }
+  .sizes .saved { color: var(--ok); font-weight: 700; }
+  .changes { margin-top: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--soft); }
+  .changes b { color: var(--fg); font-weight: 600; margin-right: 6px; }
+  .actions { margin-top: 12px; display: flex; gap: 6px; }
+  .actions .btn { padding: 6px 12px; font-size: 13px; font-weight: 500; }
+  .fail { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); line-height: 1.6; font-size: 13px; }
+  .fail b { display: block; margin-bottom: 2px; }
+
+  .list-drop {
+    border: 2px dashed var(--line); border-radius: 14px; padding: 14px; text-align: center;
+    color: var(--faint); font-size: 13px; transition: border-color .15s, background .15s;
+  }
+  .list-drop button { color: var(--accent); font-weight: 600; padding: 0 2px; }
+
+  footer {
+    flex: none; display: flex; align-items: center; gap: 12px; padding: 14px 24px;
+    border-top: 1px solid var(--line); background: var(--panel);
+  }
+  footer .summary { flex: 1; color: var(--soft); line-height: 1.5; }
+  footer .summary strong { color: var(--fg); }
+  footer .summary .saved { color: var(--ok); font-weight: 700; }
+
+  /* 세부 설정 패널 */
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.28); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10; }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .panel {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 92vw); background: var(--panel);
+    border-left: 1px solid var(--line); transform: translateX(100%); transition: transform .22s ease;
+    z-index: 11; display: flex; flex-direction: column;
+  }
+  .panel.open { transform: none; }
+  .panel-head { display: flex; align-items: center; padding: 18px 20px 8px; font-weight: 700; font-size: 16px; }
+  .panel-head .spacer { flex: 1; }
+  .panel-body { flex: 1; overflow-y: auto; padding: 4px 20px 20px; }
+  .panel h3 { font-size: 12.5px; color: var(--faint); font-weight: 600; margin: 18px 0 8px; }
+  .opt { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .opt:last-child { border-bottom: none; }
+  .opt .text { flex: 1; }
+  .opt .title { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .opt .desc { color: var(--soft); font-size: 12.5px; line-height: 1.55; margin-top: 3px; }
+  .tag { font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border-radius: 99px; }
+  .switch { position: relative; width: 38px; height: 22px; flex: none; margin-top: 1px; }
+  .switch input { display: none; }
+  .switch span { position: absolute; inset: 0; border-radius: 99px; background: var(--line); transition: background .15s; cursor: pointer; }
+  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(16px); }
+  .switch input:disabled + span { opacity: .5; cursor: default; }
+  .radio { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; }
+  .radio input { accent-color: var(--accent); }
+  .path { color: var(--soft); font-size: 12.5px; word-break: break-all; margin: 2px 0 0 24px; }
+  .note { margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: var(--hover); color: var(--soft); font-size: 12.5px; line-height: 1.6; }
+
+  /* 처리 기록 보기 */
+  .modal { position: fixed; inset: 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; z-index: 21; display: none; flex-direction: column; }
+  .modal.open { display: flex; }
+  .modal-scrim { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: none; }
+  .modal-scrim.open { display: block; }
+  .modal pre { flex: 1; overflow: auto; padding: 4px 20px 20px; font: 12.5px/1.6 Consolas, "D2Coding", monospace; white-space: pre-wrap; user-select: text; }
+
+  .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%) translateY(20px); opacity: 0; background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 13px; transition: all .2s; pointer-events: none; z-index: 30; max-width: 80vw; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo">X</div>엑셀 압축기<small>원본은 그대로 두고, 줄인 사본을 만듭니다</small></div>
+  <div class="spacer"></div>
+  <button class="ghost" id="settingsBtn">⚙ 세부 설정</button>
+</header>
+
+<main id="main"></main>
+
+<footer id="footer" hidden>
+  <div class="summary" id="summary"></div>
+  <button class="btn" id="clearBtn">모두 지우기</button>
+  <button class="btn primary big" id="startBtn">정리 시작</button>
+</footer>
+
+<div class="scrim" id="scrim"></div>
+<aside class="panel" id="panel">
+  <div class="panel-head">세부 설정<div class="spacer"></div><button class="x" id="panelClose">✕</button></div>
+  <div class="panel-body">
+    <h3>정리할 항목</h3>
+    <div id="options"></div>
+    <h3>저장 위치</h3>
+    <label class="radio"><input type="radio" name="out" value="same" checked> 원본과 같은 폴더</label>
+    <label class="radio"><input type="radio" name="out" value="other"> 다른 폴더 선택…</label>
+    <div class="path" id="outPath"></div>
+    <div class="note">
+      결과 파일은 <b>원래이름_cleaned.xlsx</b>로 저장되고 원본은 절대 바뀌지 않습니다.
+      어떤 항목을 켜든, 처리 후 셀 값·수식이 한 글자라도 달라지거나 파일 구조가 깨지면
+      결과를 버리고 원본만 남깁니다.
+    </div>
+  </div>
+</aside>
+
+<div class="modal-scrim" id="modalScrim"></div>
+<div class="modal" id="modal">
+  <div class="panel-head">처리 기록<div class="spacer"></div><button class="x" id="modalClose">✕</button></div>
+  <pre id="logText"></pre>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const MODULES = [
+  ["M1", "그림 줄이기", "셀·메모에 보이는 크기에 맞춰 그림을 줄이고, PNG로 붙여넣은 사진은 JPEG로 바꿉니다. 투명 배경이나 글씨가 있는 그림은 PNG 그대로 둡니다."],
+  ["M7", "끊어진 외부 파일 흔적 정리", "예전에 연결했던 다른 엑셀 파일의 흔적 중, 지금 어떤 수식도 쓰지 않는 것만 비웁니다."],
+  ["M3", "안 쓰는 이름 정리", "오류(#REF!)가 났거나 어떤 수식도 쓰지 않는 이름정의를 지웁니다."],
+  ["M8", "계산 캐시 지우기", "엑셀이 계산 순서를 기억해두는 캐시입니다. 다음에 열 때 엑셀이 자동으로 다시 만듭니다."],
+  ["M2", "빈 서식 영역 정리", "데이터가 없는 곳까지 퍼진 서식만 지웁니다. Ctrl+End가 엉뚱한 곳으로 가는 문제도 같이 고쳐집니다."],
+  ["M6", "피벗 캐시 비우기", "피벗 테이블이 따로 저장해둔 원본 데이터 사본을 비웁니다. 다음에 열 때 자동으로 새로 고칩니다."],
+  ["M4", "중복 조건부서식 합치기", "규칙은 똑같은데 범위만 쪼개져 쌓인 조건부서식을 하나로 합칩니다."],
+  ["M5", "빈 도형 지우기", "글자도 색도 테두리도 없는 보이지 않는 도형만 지웁니다. 그림은 건드리지 않습니다."],
+];
+
+const state = {
+  files: [],              // {id, name, path, size, status, diag, result, stage, step, steps}
+  enabled: new Set(),
+  userTouched: false,     // 사용자가 스위치를 직접 만지면 진단 결과로 덮어쓰지 않는다
+  running: false,
+  finished: false,
+  outputDir: null,
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function size(n) {
+  if (n == null) return "-";
+  const units = [["GB", 1024**3], ["MB", 1024**2], ["KB", 1024]];
+  for (const [u, s] of units) if (n >= s) return (n / s).toFixed(1) + u;
+  return n + "B";
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 3200);
+}
+const api = () => window.pywebview.api;
+
+/* ── 렌더링 ─────────────────────────────────────────── */
+function render() {
+  const main = $("main");
+  if (!state.files.length) {
+    main.innerHTML = `
+      <div class="drop">
+        <div class="icon">📂</div>
+        <h2>엑셀 파일을 여기로 끌어다 놓으세요</h2>
+        <p>여러 개도, 폴더째도 됩니다.<br>어디서 용량을 먹는지 먼저 보여드리고, 줄인 사본을 따로 만듭니다.</p>
+        <div class="buttons">
+          <button class="btn primary" data-act="pickFiles">파일 선택</button>
+          <button class="btn" data-act="pickFolder">폴더 선택</button>
+        </div>
+      </div>`;
+    $("footer").hidden = true;
+    return;
+  }
+  main.innerHTML = state.files.map(cardHtml).join("") + (state.running ? "" : `
+    <div class="list-drop">파일을 더 끌어다 놓거나
+      <button data-act="pickFiles">파일 선택</button> ·
+      <button data-act="pickFolder">폴더 선택</button></div>`);
+  $("footer").hidden = false;
+  renderFooter();
+}
+
+function cardHtml(f) {
+  let chip = `<span class="chip">분석 중…</span>`;
+  if (f.status === "ready") chip = `<span class="chip">대기</span>`;
+  if (f.status === "diagFailed") chip = `<span class="chip bad">분석 실패</span>`;
+  if (f.status === "running") chip = `<span class="chip run">처리 중</span>`;
+  if (f.status === "done") chip = f.result.ok
+    ? `<span class="chip ok">✓ ${Math.round(f.result.ratio * 100)}% 감소</span>`
+    : `<span class="chip bad">원본 유지</span>`;
+
+  let body = "";
+  if (f.status === "checking") {
+    body = `<div class="skeleton"></div><div class="muted">어디서 용량을 먹는지 살펴보는 중…</div>`;
+  } else if (f.diag) {
+    const comp = f.diag.composition;
+    body += `<div class="bar">${comp.map(c => `<span style="width:${c.pct}%;background:var(--c-${c.key})" title="${esc(c.label)} ${c.pct}%"></span>`).join("")}</div>`;
+    body += `<div class="legend">${comp.filter(c => c.pct >= 1).map(c => `<span><i style="background:var(--c-${c.key})"></i>${esc(c.label)} ${c.pct}% · ${size(c.bytes)}</span>`).join("")}</div>`;
+    if (f.status !== "done") {
+      body += f.diag.findings.length
+        ? `<div class="findings">${f.diag.findings.map(x => `<div class="finding"><b>${esc(x.title)}</b><span>${esc(x.evidence)}</span></div>`).join("")}</div>`
+        : `<div class="muted">눈에 띄게 줄일 곳은 찾지 못했어요. 그래도 정리하면 조금은 줄어들 수 있습니다.</div>`;
+    }
+  } else if (f.status === "diagFailed") {
+    body = `<div class="muted">분석하지 못했지만 정리는 시도할 수 있습니다. (${esc(f.diagError)})</div>`;
+  }
+
+  if (f.status === "running") {
+    const pct = f.steps ? Math.round(f.step / f.steps * 100) : 5;
+    body += `<div class="progress"><span style="width:${pct}%"></span></div><div class="stage">${esc(f.stage || "준비 중")}…</div>`;
+  }
+  if (f.status === "done") body += resultHtml(f);
+
+  return `<div class="card">
+    <div class="card-head">
+      <div class="grow"><div class="file-name" title="${esc(f.path)}">${esc(f.name)}</div><div class="file-size">${size(f.size)}</div></div>
+      ${chip}
+      <button class="x" data-act="remove" data-id="${f.id}" ${state.running ? "disabled" : ""} title="목록에서 빼기">✕</button>
+    </div>${body}</div>`;
+}
+
+function resultHtml(f) {
+  const r = f.result;
+  const logBtn = r.log ? `<button class="btn" data-act="log" data-path="${esc(r.log)}">처리 기록</button>` : "";
+  if (!r.ok) {
+    const reason = r.error || (r.problems || []).join(" / ") || "알 수 없는 이유";
+    const who = r.culprit ? `<br>원인으로 보이는 항목: <b style="display:inline">${esc(r.culprit)}</b> — 세부 설정에서 이 항목을 끄고 다시 시도해 보세요.` : "";
+    return `<div class="fail"><b>안전 검사를 통과하지 못해 결과 파일을 만들지 않았습니다. 원본은 그대로입니다.</b>${esc(reason)}${who}</div>
+      <div class="actions">${logBtn}</div>`;
+  }
+  const changes = r.changes.length
+    ? `<div class="changes">${r.changes.map(c => `<div><b>${esc(c.title)}</b>${esc(c.detail)}</div>`).join("")}</div>` : "";
+  return `<div class="result">
+    <div class="sizes"><span class="from">${size(r.original)}</span><span>→</span><span class="to">${size(r.cleaned)}</span>
+      <span class="saved">${size(r.original - r.cleaned)} 줄었어요</span></div>
+    ${changes}
+    <div class="actions">
+      <button class="btn" data-act="reveal" data-path="${esc(r.output)}">폴더에서 보기</button>${logBtn}
+    </div></div>`;
+}
+
+function renderFooter() {
+  const files = state.files;
+  const total = files.reduce((s, f) => s + f.size, 0);
+  const done = files.filter(f => f.status === "done");
+  const startBtn = $("startBtn"), clearBtn = $("clearBtn");
+  if (state.running) {
+    $("summary").innerHTML = `<strong>${done.length} / ${files.length}</strong>개 처리 중… 창을 닫지 마세요.`;
+    startBtn.textContent = "취소"; startBtn.className = "btn big"; startBtn.disabled = false;
+    clearBtn.disabled = true;
+  } else if (state.finished) {
+    const ok = done.filter(f => f.result.ok);
+    const before = ok.reduce((s, f) => s + f.result.original, 0);
+    const after = ok.reduce((s, f) => s + f.result.cleaned, 0);
+    const failed = done.length - ok.length;
+    $("summary").innerHTML = ok.length
+      ? `총 <strong>${size(before)} → ${size(after)}</strong>, <span class="saved">${size(before - after)} 줄었어요</span>` +
+        (failed ? ` · ${failed}개는 원본을 그대로 두었습니다` : "")
+      : `결과 파일을 만들지 못했습니다. 원본은 모두 그대로입니다.`;
+    startBtn.textContent = "새로 시작"; startBtn.className = "btn primary big"; startBtn.disabled = false;
+    clearBtn.disabled = false;
+  } else {
+    const checking = files.filter(f => f.status === "checking").length;
+    $("summary").innerHTML = `<strong>${files.length}개</strong> 파일 · ${size(total)}` +
+      (checking ? ` · ${checking}개 분석 중` : "") +
+      ` · 정리 항목 ${state.enabled.size}개 <button class="ghost" data-act="settings" style="padding:2px 6px">바꾸기</button>`;
+    startBtn.textContent = "정리 시작"; startBtn.className = "btn primary big";
+    startBtn.disabled = state.enabled.size === 0;
+    clearBtn.disabled = false;
+  }
+}
+
+function renderOptions() {
+  const recommended = new Set(state.files.flatMap(f => f.diag ? f.diag.findings.map(x => x.id) : []));
+  $("options").innerHTML = MODULES.map(([id, title, desc]) => `
+    <label class="opt">
+      <div class="text"><div class="title">${esc(title)}${recommended.has(id) ? '<span class="tag">추천</span>' : ""}</div>
+        <div class="desc">${esc(desc)}</div></div>
+      <div class="switch"><input type="checkbox" data-mod="${id}" ${state.enabled.has(id) ? "checked" : ""} ${state.running ? "disabled" : ""}><span></span></div>
+    </label>`).join("");
+}
+
+function applyRecommendations() {
+  if (state.userTouched) return;
+  const rec = new Set(state.files.flatMap(f => f.diag ? f.diag.findings.map(x => x.id) : []));
+  // 진단에서 아무것도 못 찾았어도 기본 안전 항목은 켠다 (해당 없으면 아무 일도 안 함)
+  state.enabled = rec.size ? rec : new Set(["M1", "M3", "M7", "M8"]);
+}
+
+/* ── 백엔드 이벤트 ──────────────────────────────────── */
+window.onBackend = (event, p) => {
+  const find = (id) => state.files.find(f => f.id === id);
+  if (event === "notice") { toast(p.message); return; }
+  if (event === "filesAdded") {
+    if (state.finished) resetAfterFinish();
+    for (const a of p.added) state.files.push({ ...a, status: "checking" });
+    if (p.skipped.length) toast(`엑셀(.xlsx) 파일이 아니거나 열 수 없는 파일은 뺐습니다: ${p.skipped.slice(0, 3).join(", ")}${p.skipped.length > 3 ? ` 외 ${p.skipped.length - 3}개` : ""}`);
+    else if (!p.added.length) toast("새로 추가할 엑셀 파일이 없습니다.");
+    applyRecommendations();
+  } else if (event === "diagnosed") {
+    const f = find(p.id); if (!f) return;
+    f.diag = p; if (f.status === "checking") f.status = "ready";
+    applyRecommendations();
+  } else if (event === "diagnoseFailed") {
+    const f = find(p.id); if (!f) return;
+    f.status = "diagFailed"; f.diagError = p.error;
+  } else if (event === "fileStarted") {
+    const f = find(p.id); if (f) { f.status = "running"; f.step = 0; f.steps = 0; f.stage = "준비 중"; }
+  } else if (event === "fileProgress") {
+    const f = find(p.id); if (f) Object.assign(f, { stage: p.stage, step: p.step, steps: p.steps });
+  } else if (event === "fileDone") {
+    const f = find(p.id); if (f) { f.status = "done"; f.result = p; }
+  } else if (event === "allDone" || event === "cancelled") {
+    state.running = false; state.finished = true;
+    for (const f of state.files) if (f.status !== "done") f.status = f.diag ? "ready" : f.status;
+    if (event === "cancelled") toast("취소했습니다. 이미 끝난 파일의 결과는 그대로 남아 있습니다.");
+  }
+  render(); renderOptions();
+};
+
+function resetAfterFinish() {
+  // 끝난 파일은 목록에서 내려야, 같은 파일을 다시 넣어 재처리할 수 있다
+  for (const f of state.files) if (f.status === "done") api().remove_file(f.id);
+  state.files = state.files.filter(f => f.status !== "done");
+  state.finished = false;
+}
+
+/* ── 사용자 동작 ────────────────────────────────────── */
+document.addEventListener("click", async (e) => {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const act = el.dataset.act;
+  if (act === "pickFiles") api().pick_files();
+  if (act === "pickFolder") api().pick_folder();
+  if (act === "settings") openPanel(true);
+  if (act === "remove") {
+    state.files = state.files.filter(f => f.id !== el.dataset.id);
+    api().remove_file(el.dataset.id); applyRecommendations(); render(); renderOptions();
+  }
+  if (act === "reveal") api().open_location(el.dataset.path);
+  if (act === "log") {
+    $("logText").textContent = "불러오는 중…"; openModal(true);
+    $("logText").textContent = await api().read_log(el.dataset.path);
+  }
+});
+
+$("startBtn").addEventListener("click", async () => {
+  if (state.running) { api().cancel(); $("startBtn").disabled = true; $("startBtn").textContent = "취소하는 중…"; return; }
+  if (state.finished) { state.files = []; state.finished = false; state.userTouched = false; await api().clear_files(); render(); renderOptions(); return; }
+  const ids = state.files.map(f => f.id);
+  const ok = await api().start(ids, [...state.enabled]);
+  if (ok) { state.running = true; render(); renderOptions(); }
+});
+$("clearBtn").addEventListener("click", async () => {
+  state.files = []; state.finished = false; state.userTouched = false;
+  await api().clear_files(); render(); renderOptions();
+});
+
+$("options").addEventListener("change", (e) => {
+  const id = e.target.dataset.mod; if (!id) return;
+  e.target.checked ? state.enabled.add(id) : state.enabled.delete(id);
+  state.userTouched = true; renderFooter();
+});
+
+document.querySelectorAll('input[name="out"]').forEach(r => r.addEventListener("change", async () => {
+  if (r.value === "other" && r.checked) {
+    const dir = await api().choose_output_dir();
+    if (dir) { state.outputDir = dir; }
+    else { document.querySelector('input[name="out"][value="same"]').checked = true; }
+  } else if (r.value === "same" && r.checked) {
+    state.outputDir = null; await api().reset_output_dir();
+  }
+  $("outPath").textContent = state.outputDir ? state.outputDir : "";
+}));
+
+function openPanel(open) { $("panel").classList.toggle("open", open); $("scrim").classList.toggle("open", open); if (open) renderOptions(); }
+function openModal(open) { $("modal").classList.toggle("open", open); $("modalScrim").classList.toggle("open", open); }
+$("settingsBtn").addEventListener("click", () => openPanel(true));
+$("panelClose").addEventListener("click", () => openPanel(false));
+$("scrim").addEventListener("click", () => openPanel(false));
+$("modalClose").addEventListener("click", () => openModal(false));
+$("modalScrim").addEventListener("click", () => openModal(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { openPanel(false); openModal(false); } });
+
+/* 끌어다 놓기: 실제 경로는 파이썬 쪽 drop 핸들러가 받는다. 여기서는 표시만. */
+let dragDepth = 0;
+document.addEventListener("dragenter", (e) => { e.preventDefault(); if (!state.running) { dragDepth++; document.body.classList.add("dragging"); } });
+document.addEventListener("dragover", (e) => e.preventDefault());
+document.addEventListener("dragleave", () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove("dragging"); });
+document.addEventListener("drop", () => { dragDepth = 0; document.body.classList.remove("dragging"); });
+
+render(); renderOptions();
+</script>
+</body>
+</html>

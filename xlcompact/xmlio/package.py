@@ -15,6 +15,7 @@ from pathlib import Path
 
 from lxml import etree
 
+from xlcompact.xmlio.fsutil import retry_on_lock
 from xlcompact.xmlio.xml_utils import parse_xml, serialize_xml
 
 
@@ -27,6 +28,11 @@ class OpcPackage:
         self._dirty: set[str] = set()
         self._removed: set[str] = set()
 
+        retry_on_lock(self._read_all)
+
+    def _read_all(self) -> None:
+        self._order.clear()
+        self._parts.clear()
         with zipfile.ZipFile(self.source_path, "r") as zf:
             for info in zf.infolist():
                 name = info.filename
@@ -109,18 +115,17 @@ class OpcPackage:
                     if name in self._removed:
                         continue
                     zf.writestr(name, self._parts[name])
-            os.replace(tmp_name, dest_path)
+            retry_on_lock(os.replace, tmp_name, dest_path)
         except BaseException:
             if os.path.exists(tmp_name):
-                os.remove(tmp_name)
+                retry_on_lock(os.remove, tmp_name)
             raise
 
-    def snapshot_bytes(self) -> dict[str, bytes]:
-        """검증 레이어가 '원본' 상태를 참조할 수 있도록, 현재 상태를 파트별
-        바이트 딕셔너리로 반환한다(디스크에 쓰지 않음)."""
-        for name in list(self._dirty):
-            if name in self._xml_cache and name not in self._removed:
-                self._parts[name] = serialize_xml(self._xml_cache[name])
-        return {
-            name: self._parts[name] for name in self._order if name not in self._removed
-        }
+    def current_bytes(self, name: str) -> bytes:
+        """지금 저장한다면 이 파트에 쓰일 바이트. 검증 레이어가 '바이트가 원본과
+        같으면 내용도 같다'는 지름길을 쓸 때 필요하다(디스크에 쓰지 않음)."""
+        if name not in self._parts or name in self._removed:
+            raise KeyError(f"part not found: {name}")
+        if name in self._dirty and name in self._xml_cache:
+            return serialize_xml(self._xml_cache[name])
+        return self._parts[name]

@@ -35,6 +35,23 @@ def resolve_relative_target(owner_part_name: str, target: str) -> str:
     return posixpath.normpath(posixpath.join(owner_dir, target))
 
 
+def owner_of_rels(rels_path: str) -> str:
+    """rels_path_for의 역함수. 'xl/drawings/_rels/drawing1.xml.rels' ->
+    'xl/drawings/drawing1.xml', '_rels/.rels' -> '' (패키지 루트)."""
+    directory, base = rels_path.rsplit("/", 1) if "/" in rels_path else ("", rels_path)
+    owner_base = base[: -len(".rels")]
+    parent = directory[: -len("_rels")].rstrip("/")
+    return f"{parent}/{owner_base}" if parent else owner_base
+
+
+def relative_target(owner_part_name: str, part_name: str) -> str:
+    """resolve_relative_target의 역함수: owner 기준 상대경로를 만든다."""
+    owner_dir = posixpath.dirname(owner_part_name)
+    if not owner_dir:
+        return part_name
+    return posixpath.relpath(part_name, owner_dir)
+
+
 def get_relationships(package: OpcPackage, part_name: str) -> dict[str, tuple[str, str]]:
     """part_name을 소유자로 하는 .rels 파트를 읽어 {rId: (type, target)} 반환.
     .rels 파트가 없으면 빈 dict."""
@@ -74,6 +91,20 @@ def remove_content_type_override(package: OpcPackage, part_name: str) -> None:
             root.remove(override)
             package.mark_dirty(CONTENT_TYPES_PART)
             return
+
+
+def ensure_default_content_type(package: OpcPackage, extension: str, content_type: str) -> None:
+    """[Content_Types].xml에 <Default Extension=...>가 없으면 추가한다
+    (예: PNG만 있던 파일에 처음으로 JPEG 그림이 생길 때)."""
+    root = package.get_xml(CONTENT_TYPES_PART)
+    for default in root.findall(f"{{{NS['ct']}}}Default"):
+        if (default.get("Extension") or "").lower() == extension.lower():
+            return
+    el = root.makeelement(
+        f"{{{NS['ct']}}}Default", {"Extension": extension, "ContentType": content_type}
+    )
+    root.insert(0, el)
+    package.mark_dirty(CONTENT_TYPES_PART)
 
 
 def remove_part_fully(package: OpcPackage, part_name: str) -> None:

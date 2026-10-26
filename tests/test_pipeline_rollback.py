@@ -56,6 +56,7 @@ def test_rollback_on_deliberate_corruption(tmp_path, monkeypatch):
     assert report.output_path is None
     assert report.cleaned_size is None
     assert not (tmp_path / "case_cleaned.xlsx").exists()
+    assert not list(tmp_path.glob("*.tmp")), "검증 실패 시 임시 파일도 남기면 안 된다"
     assert work_copy.read_bytes() == original_bytes, "원본 파일이 조금이라도 바뀌면 안 된다"
     assert report.checkpoint_culprit == "M3"
 

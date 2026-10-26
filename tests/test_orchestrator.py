@@ -30,6 +30,7 @@ def test_all_modules_enabled_reduces_size_and_passes_verification(tmp_path):
 
     # 원본 파일은 바이트 하나도 바뀌지 않아야 한다
     assert work_copy.read_bytes() == original_bytes
+    assert not list(tmp_path.glob("*.tmp"))
 
     log_path = tmp_path / "combined_cleaned_log.txt"
     assert log_path.exists()

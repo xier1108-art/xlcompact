@@ -18,6 +18,7 @@ class ProcessingReport:
     verification: VerificationResult | None = None
     checkpoint_culprit: str | None = None
     error: str | None = None
+    log_path: str | None = None
 
     @property
     def succeeded(self) -> bool:

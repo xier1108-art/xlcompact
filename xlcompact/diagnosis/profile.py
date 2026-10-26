@@ -22,13 +22,23 @@ MODULE_LABELS = {
     "M5": "빈 도형 제거",
     "M6": "피벗캐시 해제",
     "M7": "미사용 외부링크 캐시 정리",
+    "M8": "계산순서 캐시 제거",
 }
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 
+
+def human_size(num_bytes: float) -> str:
+    """사람이 읽기 좋은 크기 표기 (1,234,567 -> '1.2MB')."""
+    for unit, scale in (("GB", 1024**3), ("MB", 1024**2), ("KB", 1024)):
+        if num_bytes >= scale:
+            return f"{num_bytes / scale:.1f}{unit}"
+    return f"{int(num_bytes)}B"
+
 # 이 정도는 넘어야 '유의미한 블로트'로 판단 (바이트)
 _MEDIA_THRESHOLD = 150_000
 _EXTERNAL_LINKS_THRESHOLD = 100_000
+_CALC_CHAIN_THRESHOLD = 30_000
 _USED_RANGE_RATIO_THRESHOLD = 4  # 선언범위 셀 수 / 실제데이터 셀 수 비율
 
 
@@ -77,7 +87,7 @@ def classify(path: str) -> ProfileResult:
         if media_total >= _MEDIA_THRESHOLD:
             profiles["M1"] = BloatProfile(
                 "M1", MODULE_LABELS["M1"],
-                f"삽입 이미지 {len(media_parts)}개, 총 {media_total:,} bytes",
+                f"그림 {len(media_parts)}장 · {human_size(media_total)}",
                 media_total, True,
             )
 
@@ -87,7 +97,7 @@ def classify(path: str) -> ProfileResult:
             pivot_total = sum(p.compressed_size for p in pivot_parts)
             profiles["M6"] = BloatProfile(
                 "M6", MODULE_LABELS["M6"],
-                f"피벗캐시 {len(pivot_parts)}개 파트, 총 {pivot_total:,} bytes",
+                f"피벗 캐시 {human_size(pivot_total)}",
                 pivot_total, True,
             )
 
@@ -114,10 +124,7 @@ def classify(path: str) -> ProfileResult:
                 declared_cells = declared.max_row * declared.max_col
                 real_cells = real.max_row * real.max_col
                 if real_cells > 0 and declared_cells / real_cells >= _USED_RANGE_RATIO_THRESHOLD:
-                    m2_evidence.append(
-                        f"{sp.name}: 선언범위 {declared.max_row}x{declared.max_col} vs "
-                        f"실제데이터 {real.max_row}x{real.max_col}"
-                    )
+                    m2_evidence.append(sp.name)
                     m2_impact += sp.compressed_size
 
             frag_groups = probe.count_conditional_formatting_fragmentation(sheet_root)
@@ -152,18 +159,20 @@ def classify(path: str) -> ProfileResult:
                 impact = wb_size.compressed_size if wb_size else 0
                 profiles["M3"] = BloatProfile(
                     "M3", MODULE_LABELS["M3"],
-                    f"#REF! 오류 {ref_error_count}개, 미사용 {unused_count}개",
+                    f"오류 난 이름 {ref_error_count:,}개 · 안 쓰는 이름 {unused_count:,}개",
                     impact, True,
                 )
 
         if m2_evidence:
             profiles["M2"] = BloatProfile(
-                "M2", MODULE_LABELS["M2"], "; ".join(m2_evidence[:3]), m2_impact, True,
+                "M2", MODULE_LABELS["M2"],
+                f"시트 {len(m2_evidence)}개에서 데이터 밖까지 서식이 퍼져 있음",
+                m2_impact, True,
             )
         if m4_groups_total > 0:
             profiles["M4"] = BloatProfile(
                 "M4", MODULE_LABELS["M4"],
-                f"병합 가능한 중복 규칙 그룹 {m4_groups_total}개",
+                f"합칠 수 있는 중복 규칙 {m4_groups_total}묶음",
                 m4_impact, True,
             )
 
@@ -183,7 +192,7 @@ def classify(path: str) -> ProfileResult:
                 m5_impact += dp.compressed_size
         if m5_empty_total > 0:
             profiles["M5"] = BloatProfile(
-                "M5", MODULE_LABELS["M5"], f"빈 도형 후보 {m5_empty_total}개", m5_impact, True,
+                "M5", MODULE_LABELS["M5"], f"보이지 않는 빈 도형 {m5_empty_total}개", m5_impact, True,
             )
 
         # M7 외부링크 — 존재 여부와 크기만 우선 확인한다. 실제로 쓰이는지
@@ -198,9 +207,18 @@ def classify(path: str) -> ProfileResult:
         if ext_link_total >= _EXTERNAL_LINKS_THRESHOLD:
             profiles["M7"] = BloatProfile(
                 "M7", MODULE_LABELS["M7"],
-                f"외부링크 {len(ext_link_parts)}개, 총 {ext_link_total:,} bytes",
+                f"다른 파일 연결 흔적 {len(ext_link_parts)}개 · {human_size(ext_link_total)}",
                 ext_link_total, True,
             )
 
-    ordered = [profiles[mid] for mid in ("M1", "M2", "M3", "M4", "M5", "M6", "M7")]
+        # M8 계산순서 캐시
+        calc_chain = parts_by_name.get("xl/calcChain.xml")
+        if calc_chain is not None and calc_chain.compressed_size >= _CALC_CHAIN_THRESHOLD:
+            profiles["M8"] = BloatProfile(
+                "M8", MODULE_LABELS["M8"],
+                f"계산 캐시 {human_size(calc_chain.compressed_size)}",
+                calc_chain.compressed_size, True,
+            )
+
+    ordered = [profiles[mid] for mid in MODULE_LABELS]
     return ProfileResult(file_path=str(path), total_size=total, ranked_parts=parts, modules=ordered)

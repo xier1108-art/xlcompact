@@ -19,9 +19,19 @@ def qn(prefix_tag: str) -> str:
 # M1 이미지 재압축
 IMAGE_SMALL_SKIP_PX = 400  # 이 크기 이하 이미지는 아이콘/로고로 간주해 건드리지 않음
 IMAGE_SMALL_SKIP_BYTES = 50 * 1024  # 50KB 미만은 재압축 효과가 미미해 스킵
+# 셀에 실제로 보이는 크기를 알 수 없을 때만 쓰는 상한
 IMAGE_MAX_LONG_EDGE_PX = 1600
+# 보이는 크기를 알면 그 크기 기준 이 해상도로 맞춘다 (엑셀 '그림 압축'의 인쇄용 기준과 같음)
+IMAGE_TARGET_PPI = 220
 IMAGE_JPEG_QUALITY = 80
-IMAGE_RASTER_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff"}
+# 썸네일(256px, 최근접 축소)의 고유 색 수가 이보다 많으면 사진으로 본다.
+# 글씨·도표가 있는 스크린샷은 대개 수백~수천 색이라 JPEG로 바꾸면 글자가 뭉개진다.
+IMAGE_PHOTO_MIN_COLORS = 6000
+# PNG->JPEG 변환은 JPEG 결과가 (최적화한) PNG의 이 비율 미만일 때만 한다.
+# 사진이면 보통 5~10배 차이가 나므로, 이득이 애매하면 손실 압축을 하지 않는다.
+IMAGE_JPEG_MAX_RATIO = 0.5
+EMU_PER_INCH = 914400
+IMAGE_RASTER_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"}
 IMAGE_VECTOR_EXTS = {".emf", ".wmf", ".svg"}
 
 # M5 빈 도형 제거 — EMU(English Metric Unit) 기준, 914400 EMU = 1인치

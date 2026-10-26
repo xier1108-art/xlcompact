@@ -6,16 +6,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from xlcompact.constants import NS
-from xlcompact.diagnosis.openpyxl_probe import parse_cell_ref
 from xlcompact.xmlio.package import OpcPackage
 
-CellTuple = tuple[str, str, str]  # (cell_ref, value_type, normalized_value)
+CellTuple = tuple[str, str, str]  # (cell_ref, value_type, raw_value_or_formula)
 
 
 @dataclass
 class WorkbookSnapshot:
     sheet_names: list[str]
-    # sheet_name -> list of CellTuple (extraction order; not yet sorted)
+    # sheet_name -> list of CellTuple (문서 순서 그대로)
     sheet_cells: dict[str, list[CellTuple]] = field(default_factory=dict)
 
 
@@ -60,29 +59,32 @@ def get_shared_strings(package: OpcPackage) -> list[str]:
     return strings
 
 
-def normalize_numeric(raw: str) -> str:
-    try:
-        return repr(round(float(raw), 9))
-    except (TypeError, ValueError):
-        return raw
+_F_TAG = f"{{{NS['main']}}}f"
+_IS_TAG = f"{{{NS['main']}}}is"
+_V_TAG = f"{{{NS['main']}}}v"
 
 
 def _extract_cell(c_el, shared_strings: list[str]) -> CellTuple | None:
+    # 수백만 셀을 도는 가장 뜨거운 루프라, find()를 세 번 부르는 대신 자식을
+    # 한 번만 훑는다. 숫자는 원문 문자열 그대로 비교한다 — 정리 모듈은 값
+    # 텍스트를 절대 다시 쓰지 않으므로, 정규화 없이 비교하는 쪽이 더 엄격하다.
     ref = c_el.get("r")
     if not ref:
         return None
+    f_el = is_el = v_el = None
+    for child in c_el:
+        tag = child.tag
+        if tag == _F_TAG:
+            f_el = child
+        elif tag == _V_TAG:
+            v_el = child
+        elif tag == _IS_TAG:
+            is_el = child
 
-    f_el = c_el.find(f"{{{NS['main']}}}f")
     if f_el is not None:
-        formula_text = (f_el.text or "").strip()
-        return (ref, "f", formula_text)
-
-    is_el = c_el.find(f"{{{NS['main']}}}is")
+        return (ref, "f", (f_el.text or "").strip())
     if is_el is not None:
-        text = "".join(is_el.itertext())
-        return (ref, "is", text)
-
-    v_el = c_el.find(f"{{{NS['main']}}}v")
+        return (ref, "is", "".join(is_el.itertext()))
     if v_el is None:
         return None
     raw = v_el.text or ""
@@ -94,10 +96,7 @@ def _extract_cell(c_el, shared_strings: list[str]) -> CellTuple | None:
         except ValueError:
             text = raw
         return (ref, "s", text)
-    if t in (None, "n", "str"):
-        return (ref, "n", normalize_numeric(raw))
-    # b(boolean), e(error) 등은 원문 그대로 비교
-    return (ref, t, raw)
+    return (ref, t or "n", raw)
 
 
 def extract_sheet_cells(sheet_root, shared_strings: list[str]) -> list[CellTuple]:
@@ -120,8 +119,3 @@ def extract_snapshot(package: OpcPackage) -> WorkbookSnapshot:
         sheet_root = package.get_xml(part_name)
         snapshot.sheet_cells[name] = extract_sheet_cells(sheet_root, shared_strings)
     return snapshot
-
-
-def sort_key(cell_ref: str) -> tuple[int, int]:
-    col, row = parse_cell_ref(cell_ref)
-    return (row, col)
