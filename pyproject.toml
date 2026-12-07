@@ -2,16 +2,16 @@
 name = "xlcompact"
 version = "0.2.0"
 description = "xlsx 파일의 불필요한 서식/이미지/캐시 데이터를 제거해 용량을 줄이는 도구. 셀 데이터는 절대 훼손하지 않는다."
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "lxml>=5.0",
-    "Pillow>=10.0",
+    "lxml>=6.1.0",
+    "Pillow>=13.0.0",
     "openpyxl>=3.1",
     "pywebview>=6.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pyinstaller>=6.0"]
+dev = ["pytest>=9.0.3", "pyinstaller>=6.0"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
